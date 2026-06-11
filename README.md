@@ -7,6 +7,8 @@ An interactive web app built with threejs, mediapipe computer vision, web speech
 - Say "drag", "rotate", "scale", or "animate" to change the interaction mode
 - Pinch fingers to control the 3D model
 - Drag/drop a new 3D model onto the page to import it (GLB/GLTF format)
+- Load a remote 3D model via URL: `?model=https://example.com/model.glb`
+- Set initial interaction mode via URL: `?mode=rotate`
 
 [Video](https://youtu.be/_I1E44Fp1Es?si=lR2otqR_-ZGdIGXT) | [Live Demo](https://collidingscopes.github.io/3d-model-playground/)
 

@@ -613,16 +613,122 @@ export var Game = /*#__PURE__*/ function() {
             }
         },
         {
+            key: "_getUrlParam",
+            value: function _getUrlParam(name) {
+                var urlParams = new URLSearchParams(window.location.search);
+                return urlParams.get(name);
+            }
+        },
+        {
+            key: "_setupGltfModel",
+            value: function _setupGltfModel(gltf, modelName) {
+                var _this = this;
+                var modelLabel = modelName || "Model";
+                // 1. Remove old model if exists
+                if (_this.pandaModel) {
+                    _this.scene.remove(_this.pandaModel);
+                    if (_this.animationMixer) {
+                        _this.animationMixer.stopAllAction();
+                        _this.currentAction = null;
+                    }
+                    while(_this.animationButtonsContainer.firstChild){
+                        _this.animationButtonsContainer.removeChild(_this.animationButtonsContainer.firstChild);
+                    }
+                    _this.animationActions = {};
+                    _this.animationClips = [];
+                }
+                // 2. Set the new model
+                _this.pandaModel = gltf.scene;
+                _this.pandaModel.castShadow = false;
+                _this.pandaModel.receiveShadow = false;
+                // 3. Setup animations from GLTF data
+                _this.animationMixer = new THREE.AnimationMixer(_this.pandaModel);
+                _this.animationClips = gltf.animations || [];
+                _this.animationActions = {};
+                if (_this.animationClips.length > 0) {
+                    _this.animationClips.forEach(function(clip, index) {
+                        var action = _this.animationMixer.clipAction(clip);
+                        var actionName = clip.name || "Animation ".concat(index + 1);
+                        _this.animationActions[actionName] = action;
+                        var button = document.createElement('button');
+                        button.innerText = actionName;
+                        button.style.padding = '5px 10px';
+                        button.style.fontSize = '13px';
+                        button.style.backgroundColor = '#f0f0f0';
+                        button.style.color = 'black';
+                        button.style.border = '2px solid black';
+                        button.style.borderRadius = '4px';
+                        button.style.cursor = 'pointer';
+                        button.style.transition = 'background-color 0.2s ease, box-shadow 0.2s ease';
+                        button.style.boxShadow = '2px 2px 0px black';
+                        button.addEventListener('click', function() {
+                            return _this._playAnimation(actionName);
+                        });
+                        _this.animationButtonsContainer.appendChild(button);
+                        console.log("Loaded animation and created button for: ".concat(actionName));
+                    });
+                    var defaultActionName = Object.keys(_this.animationActions)[0];
+                    var idleActionKey = Object.keys(_this.animationActions).find(function(name) {
+                        return name.toLowerCase().includes('idle');
+                    });
+                    if (idleActionKey) {
+                        defaultActionName = idleActionKey;
+                        console.log("Found idle animation: ".concat(defaultActionName));
+                    } else if (defaultActionName) {
+                        console.log("No specific idle animation found, defaulting to first: ".concat(defaultActionName));
+                    }
+                    if (defaultActionName && _this.animationActions[defaultActionName]) {
+                        _this.currentAction = _this.animationActions[defaultActionName];
+                        _this.currentAction.play();
+                        console.log("Playing default animation: ".concat(defaultActionName));
+                        _this._updateButtonStyles(defaultActionName);
+                    }
+                } else {
+                    console.log("\"".concat(modelLabel, "\" has no embedded animations."));
+                    _this.currentAction = null;
+                }
+                // 4. Scale and position the model
+                var scale = 80;
+                _this.pandaModel.scale.set(scale, scale, scale);
+                var sceneHeight = _this.renderDiv.clientHeight;
+                _this.pandaModel.position.set(0, sceneHeight * -0.45, -1000);
+                // 5. Add to scene
+                _this.scene.add(_this.pandaModel);
+                console.log("\"".concat(modelLabel, "\" model loaded and added to scene."));
+                // 6. Reset all interaction state
+                _this.grabbingHandIndex = -1;
+                _this.pickedUpModel = null;
+                _this.rotateLastHandX = null;
+                _this.scaleInitialPinchDistance = null;
+                _this.scaleInitialModelScale = null;
+                _this.animationControlHandIndex = -1;
+                _this.animationControlInitialPinchY = null;
+                _this._updateInteractionModeButtonStyles();
+                _this.loadedDroppedModelData = null;
+            }
+        },
+        {
             key: "_loadAssets",
             value: function _loadAssets() {
                 var _this = this;
                 return _async_to_generator(function() {
-                    var gltfLoader, error;
+                    var gltfLoader, modelUrl, modeParam, error;
                     return _ts_generator(this, function(_state) {
                         switch(_state.label){
                             case 0:
                                 console.log("Loading assets...");
-                                gltfLoader = new GLTFLoader(); // Changed from FBXLoader
+                                gltfLoader = new GLTFLoader();
+                                // 检查 URL 参数
+                                modelUrl = _this._getUrlParam('model');
+                                modeParam = _this._getUrlParam('mode');
+                                // 应用 URL 中的交互模式
+                                if (modeParam) {
+                                    var validModes = ['drag', 'rotate', 'scale', 'animate'];
+                                    if (validModes.includes(modeParam.toLowerCase())) {
+                                        _this.interactionMode = modeParam.toLowerCase();
+                                        console.log("URL parameter mode set to: ".concat(_this.interactionMode));
+                                    }
+                                }
                                 _state.label = 1;
                             case 1:
                                 _state.trys.push([
@@ -634,70 +740,40 @@ export var Game = /*#__PURE__*/ function() {
                                 return [
                                     4,
                                     new Promise(function(resolve, reject) {
-                                        gltfLoader.load('assets/Stan.gltf', function(gltf) {
-                                            _this.pandaModel = gltf.scene; // GLTFLoader returns an object with a 'scene' property
-                                            _this.animationMixer = new THREE.AnimationMixer(_this.pandaModel);
-                                            _this.animationClips = gltf.animations;
-                                            if (_this.animationClips && _this.animationClips.length) {
-                                                _this.animationClips.forEach(function(clip, index) {
-                                                    var action = _this.animationMixer.clipAction(clip);
-                                                    var actionName = clip.name || "Animation ".concat(index + 1);
-                                                    _this.animationActions[actionName] = action;
-                                                    // Create a button for this animation
-                                                    var button = document.createElement('button');
-                                                    button.innerText = actionName;
-                                                    button.style.padding = '5px 10px'; // Adjusted padding
-                                                    button.style.fontSize = '13px'; // Consistent font size
-                                                    button.style.backgroundColor = '#f0f0f0'; // Light grey default
-                                                    button.style.color = 'black';
-                                                    button.style.border = '2px solid black'; // Black border
-                                                    button.style.borderRadius = '4px'; // Sharper corners
-                                                    button.style.cursor = 'pointer';
-                                                    button.style.transition = 'background-color 0.2s ease, box-shadow 0.2s ease';
-                                                    button.style.boxShadow = '2px 2px 0px black'; // Default shadow
-                                                    button.addEventListener('click', function() {
-                                                        return _this._playAnimation(actionName);
-                                                    });
-                                                    _this.animationButtonsContainer.appendChild(button);
-                                                    console.log("Loaded animation and created button for: ".concat(actionName));
-                                                });
-                                                // Play the first animation by default
-                                                // Try to find and play an "idle" animation by default
-                                                var defaultActionName = Object.keys(_this.animationActions)[0]; // Fallback to the first animation
-                                                var idleActionKey = Object.keys(_this.animationActions).find(function(name) {
-                                                    return name.toLowerCase().includes('idle');
-                                                });
-                                                if (idleActionKey) {
-                                                    defaultActionName = idleActionKey;
-                                                    console.log("Found idle animation: ".concat(defaultActionName));
-                                                } else if (defaultActionName) {
-                                                    console.log("No specific idle animation found, defaulting to first animation: ".concat(defaultActionName));
+                                        if (modelUrl) {
+                                            // 从 URL 参数加载远程模型
+                                            console.log("Loading remote model from URL: ".concat(modelUrl));
+                                            var decodedUrl = decodeURIComponent(modelUrl);
+                                            gltfLoader.load(decodedUrl, function(gltf) {
+                                                var fileName = decodedUrl.split('/').pop() || decodedUrl;
+                                                _this._setupGltfModel(gltf, fileName);
+                                                resolve();
+                                            }, function(progress) {
+                                                if (progress.lengthComputable) {
+                                                    var percent = Math.round(progress.loaded / progress.total * 100);
+                                                    console.log("Remote model loading: ".concat(percent, "%"));
                                                 }
-                                                if (defaultActionName && _this.animationActions[defaultActionName]) {
-                                                    _this.currentAction = _this.animationActions[defaultActionName];
-                                                    _this.currentAction.play();
-                                                    console.log("Playing default animation: ".concat(defaultActionName));
-                                                    _this._updateButtonStyles(defaultActionName);
-                                                } else {
-                                                    console.log("No animations found or default animation could not be played.");
-                                                }
-                                            } else {
-                                                console.log("Stan model has no embedded animations.");
-                                            }
-                                            // Scale and position the model
-                                            // These values might need adjustment based on the model's original size and pivot
-                                            var scale = 80; // This scale might need adjustment for Stan model
-                                            _this.pandaModel.scale.set(scale, scale, scale);
-                                            // Position the model: X=center, Y=roughly bottom, Z=in front of hands
-                                            var sceneHeight = _this.renderDiv.clientHeight;
-                                            _this.pandaModel.position.set(0, sceneHeight * -0.45, -1000); // Updated Z to -1000
-                                            _this.scene.add(_this.pandaModel);
-                                            console.log("Stan GLTF model loaded and added to scene.");
-                                            resolve();
-                                        }, undefined, function(error) {
-                                            console.error('An error occurred while loading the Stan GLTF model:', error); // Updated log
-                                            reject(error);
-                                        });
+                                            }, function(error) {
+                                                console.error('Failed to load remote model:', error);
+                                                // 回退到默认模型
+                                                console.log("Falling back to default model...");
+                                                gltfLoader.load('assets/Stan.gltf', function(gltf) {
+                                                    _this._setupGltfModel(gltf, "Stan");
+                                                    resolve();
+                                                }, undefined, function(fallbackError) {
+                                                    reject(fallbackError);
+                                                });
+                                            });
+                                        } else {
+                                            // 加载默认本地模型
+                                            gltfLoader.load('assets/Stan.gltf', function(gltf) {
+                                                _this._setupGltfModel(gltf, "Stan");
+                                                resolve();
+                                            }, undefined, function(error) {
+                                                console.error('An error occurred while loading the Stan GLTF model:', error);
+                                                reject(error);
+                                            });
+                                        }
                                     })
                                 ];
                             case 2:
@@ -711,7 +787,7 @@ export var Game = /*#__PURE__*/ function() {
                                 error = _state.sent();
                                 console.error("Error loading assets:", error);
                                 _this._showError("Failed to load 3D model.");
-                                throw error; // Stop initialization
+                                throw error;
                             case 4:
                                 return [
                                     2
@@ -1788,102 +1864,18 @@ export var Game = /*#__PURE__*/ function() {
             key: "_parseAndLoadGltf",
             value: function _parseAndLoadGltf(content, fileName, fileType) {
                 var _this = this;
-                var loader = new GLTFLoader(); // GLTFLoader is already imported at the top
+                var loader = new GLTFLoader();
                 try {
-                    // The 'path' argument is for resolving relative paths for external resources like .bin or textures.
-                    // For a single file drop, this is typically empty. If it's a .gltf with external files,
-                    // those files would need to be handled separately (e.g., by being dropped together and identified).
-                    // This setup works best for self-contained .glb files or .gltf files using data URIs.
                     loader.parse(content, '', function(gltf) {
                         console.log("Successfully parsed GLTF model: ".concat(fileName), gltf);
-                        // 1. If a previous model exists, remove it and clean up its animations
-                        if (_this.pandaModel) {
-                            _this.scene.remove(_this.pandaModel);
-                            // Consider disposing geometry/materials of this.pandaModel here for memory management in a larger app
-                            console.log("Removed previous model from scene.");
-                            if (_this.animationMixer) {
-                                _this.animationMixer.stopAllAction();
-                                _this.currentAction = null;
-                            }
-                            // Clear out old animation buttons
-                            while(_this.animationButtonsContainer.firstChild){
-                                _this.animationButtonsContainer.removeChild(_this.animationButtonsContainer.firstChild);
-                            }
-                            _this.animationActions = {};
-                            _this.animationClips = [];
-                        }
-                        // 2. Set the new model as the current model
-                        _this.pandaModel = gltf.scene;
-                        // 3. Scale and position the new model
-                        var scale = 80;
-                        _this.pandaModel.scale.set(scale, scale, scale);
-                        var sceneHeight = _this.renderDiv.clientHeight;
-                        _this.pandaModel.position.set(0, sceneHeight * -0.45, -1000);
-                        // 4. Add the new model to the scene
-                        _this.scene.add(_this.pandaModel);
-                        console.log('Added new model "'.concat(fileName, '" to scene.'));
-                        // 5. Setup animations for the new model
-                        _this.animationMixer = new THREE.AnimationMixer(_this.pandaModel);
-                        _this.animationClips = gltf.animations;
-                        _this.animationActions = {}; // Ensure it's clean for new actions
-                        if (_this.animationClips && _this.animationClips.length) {
-                            _this.animationClips.forEach(function(clip, index) {
-                                var action = _this.animationMixer.clipAction(clip);
-                                var actionName = clip.name || "Animation ".concat(index + 1);
-                                _this.animationActions[actionName] = action;
-                                var button = document.createElement('button');
-                                button.innerText = actionName;
-                                button.style.padding = '5px 10px';
-                                button.style.fontSize = '13px';
-                                button.style.backgroundColor = '#f0f0f0';
-                                button.style.color = 'black';
-                                button.style.border = '2px solid black';
-                                button.style.borderRadius = '4px';
-                                button.style.cursor = 'pointer';
-                                button.style.transition = 'background-color 0.2s ease, box-shadow 0.2s ease';
-                                button.style.boxShadow = '2px 2px 0px black';
-                                button.addEventListener('click', function() {
-                                    return _this._playAnimation(actionName);
-                                });
-                                _this.animationButtonsContainer.appendChild(button);
-                            });
-                            var defaultActionName = Object.keys(_this.animationActions)[0];
-                            var idleActionKey = Object.keys(_this.animationActions).find(function(name) {
-                                return name.toLowerCase().includes('idle');
-                            });
-                            if (idleActionKey) {
-                                defaultActionName = idleActionKey;
-                            }
-                            if (defaultActionName && _this.animationActions[defaultActionName]) {
-                                _this.currentAction = _this.animationActions[defaultActionName];
-                                _this.currentAction.reset().play();
-                                _this._updateButtonStyles(defaultActionName);
-                            } else {
-                                _this.currentAction = null;
-                            }
-                        } else {
-                            console.log('New model "'.concat(fileName, '" has no embedded animations.'));
-                            _this.currentAction = null;
-                        }
-                        // 6. Reset interaction states
-                        _this.grabbingHandIndex = -1;
-                        _this.pickedUpModel = null;
-                        _this.rotateLastHandX = null;
-                        _this.scaleInitialPinchDistance = null;
-                        _this.scaleInitialModelScale = null;
-                        _this.animationControlHandIndex = -1;
-                        _this.animationControlInitialPinchY = null;
-                        // This will ensure animation buttons are shown/hidden correctly based on current mode
-                        _this._updateInteractionModeButtonStyles();
-                        _this.loadedDroppedModelData = null; // Clear the temp storage
+                        _this._setupGltfModel(gltf, fileName);
                     }, function(error) {
                         console.error("Error parsing GLTF model ".concat(fileName, ":"), error);
                         _this._showError('Failed to parse "'.concat(fileName, '". Model might be corrupt or unsupported. Check console.'));
                     });
                 } catch (e) {
-                    // This catch is for synchronous errors during loader.parse() setup, though most errors are async.
                     console.error("Critical error during GLTF parsing setup for ".concat(fileName, ":"), e);
-                    this._showError('Error setting up parser for "'.concat(fileName, '".'));
+                    _this._showError('Error setting up parser for "'.concat(fileName, '".'));
                 }
             }
         }
